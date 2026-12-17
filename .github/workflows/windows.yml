@@ -1,0 +1,64 @@
+name: Build score projector previews
+on:
+  push:
+    branches: [preview-only-390]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: score
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: git config --global core.longpaths true
+        working-directory: .
+      - uses: actions/checkout@v6
+        with:
+          repository: ossia/score
+          ref: dad5bd37336d0e962207c3641bc6a7ecc22e217c
+          submodules: recursive
+          path: score
+          persist-credentials: false
+      - name: Apply previews and reuse the verified release dependency pins
+        run: |
+          set -euo pipefail
+          git apply --check ../projector.patch
+          git apply ../projector.patch
+          git diff --check
+          dir=src/plugins/score-plugin-gfx/Gfx/Window
+          diff -u <(printf '%s\n' "$dir/OutputPreview.cpp" "$dir/OutputPreview.hpp" "$dir/WindowSettingsWidget.cpp") <(git diff --name-only)
+          git diff --stat
+          git fetch --depth 1 https://github.com/ItsJavild/ossia-score-projector-mapping.git 01392bcb5fcc382bf4a613acd69b04a28bcfc051
+          git restore --source=FETCH_HEAD -- ci/common.deps.sh ci/projector-onnx-runtime.ps1
+          git tag -f v3.9.0 HEAD
+      - uses: humbletim/setup-vulkan-sdk@v1.2.1
+        with:
+          vulkan-query-version: 1.4.357.0
+          vulkan-components: Vulkan-Headers, Vulkan-Loader
+          vulkan-use-cache: true
+      - run: ./ci/win32.deps.sh
+      - run: ./ci/projector-onnx-runtime.ps1
+        shell: pwsh
+      - run: ./ci/win32.build.sh
+        env:
+          SCORE_EXTRA_CMAKE_ARGS: -DFETCHCONTENT_SOURCE_DIR_ONNXRUNTIME=C:/ossia-projector-onnxruntime -DKFR_ARCH=generic
+      - name: Verify installer and record checksum
+        run: |
+          set -euo pipefail
+          files=(build/ossia\ score-*-win64.exe)
+          test "${#files[@]}" = 1
+          test -s "${files[0]}"
+          mkdir -p ../installer
+          cp "${files[0]}" ../installer/Score-3.9.0-Preview-Only-x64.exe
+          cd ../installer
+          sha256sum *.exe > SHA256.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: score-projectors-win64
+          path: installer/
+          if-no-files-found: error

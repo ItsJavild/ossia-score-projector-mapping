@@ -1,0 +1,121 @@
+diff --git a/src/plugins/score-plugin-gfx/Gfx/Window/OutputPreview.cpp b/src/plugins/score-plugin-gfx/Gfx/Window/OutputPreview.cpp
+index 0162f70..debe806 100644
+--- a/src/plugins/score-plugin-gfx/Gfx/Window/OutputPreview.cpp
++++ b/src/plugins/score-plugin-gfx/Gfx/Window/OutputPreview.cpp
+@@ -3,6 +3,7 @@
+ #include <Gfx/Window/TestCard.hpp>
+ 
+ #include <QApplication>
++#include <QFontDatabase>
+ #include <QPainter>
+ #include <QScreen>
+ #include <QWindow>
+@@ -215,6 +216,14 @@ void PreviewWidget::paintEvent(QPaintEvent*)
+       return;
+     }
+ 
++    case PreviewContent::White:
++    case PreviewContent::Blue:
++      p.fillRect(rect(), m_content == PreviewContent::White ? Qt::white : Qt::blue);
++      paintBlendGradients(
++          p, rect(), m_blendLeft, m_blendRight, m_blendTop, m_blendBottom);
++      return;
++
++    case PreviewContent::GlobalText:
+     case PreviewContent::GlobalTestCard: {
+       if(!m_globalTestCard.isNull())
+       {
+@@ -384,7 +393,11 @@ void OutputPreviewWindows::setSyncPositions(bool sync)
+ 
+ void OutputPreviewWindows::setPreviewContent(PreviewContent mode)
+ {
++  const bool changeCard
++      = (mode == PreviewContent::GlobalText) != (m_content == PreviewContent::GlobalText);
+   m_content = mode;
++  if(changeCard)
++    rebuildGlobalTestCard();
+   for(auto* pw : m_windows)
+     pw->setPreviewContent(mode);
+ }
+@@ -398,10 +411,49 @@ void OutputPreviewWindows::setInputResolution(QSize sz)
+   }
+ }
+ 
++// Render once in input coordinates so overlaps share identical glyphs.
++static QImage renderTextAlignment(QSize size)
++{
++  QImage image(size, QImage::Format_RGB32);
++  if(image.isNull())
++    return {};
++
++  image.fill(Qt::black);
++  QPainter painter(&image);
++  painter.setPen(Qt::white);
++  QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
++  constexpr int sizes[] = {120, 16, 32, 64, 12, 24, 48, 88};
++  int y = 0;
++  int row = 0;
++  while(y < size.height())
++  {
++    const int pixels = qMax(8, qRound(sizes[row % 8] * (size.height() / 1080.)));
++    font.setPixelSize(pixels);
++    font.setBold(row % 2 == 0);
++    painter.setFont(font);
++    const QFontMetrics metrics(font, &image);
++    const int step = qMax(1, metrics.horizontalAdvance(QStringLiteral("00-00 Aa + ")));
++    int x = -(row % 3) * step / 3;
++    for(int column = 1; x < size.width(); x += step, ++column)
++    {
++      const auto label = QStringLiteral("%1-%2 Aa + ")
++                             .arg(row + 1, 2, 10, QLatin1Char('0'))
++                             .arg(column, 2, 10, QLatin1Char('0'));
++      painter.drawText(x, y + metrics.ascent(), label);
++    }
++    y += qMax(1, metrics.height());
++    ++row;
++  }
++  return image;
++}
++
+ void OutputPreviewWindows::rebuildGlobalTestCard()
+ {
+-  m_globalTestCard
+-      = renderTestCard(m_inputResolution.width(), m_inputResolution.height());
++  if(m_content == PreviewContent::GlobalText)
++    m_globalTestCard = renderTextAlignment(m_inputResolution);
++  else
++    m_globalTestCard
++        = renderTestCard(m_inputResolution.width(), m_inputResolution.height());
+   for(auto* pw : m_windows)
+     pw->setGlobalTestCard(m_globalTestCard);
+ }
+diff --git a/src/plugins/score-plugin-gfx/Gfx/Window/OutputPreview.hpp b/src/plugins/score-plugin-gfx/Gfx/Window/OutputPreview.hpp
+index 847bb76..fd918dc 100644
+--- a/src/plugins/score-plugin-gfx/Gfx/Window/OutputPreview.hpp
++++ b/src/plugins/score-plugin-gfx/Gfx/Window/OutputPreview.hpp
+@@ -16,7 +16,10 @@ enum class PreviewContent
+   Black,
+   PerOutputTestCard,
+   GlobalTestCard,
+-  OutputIdentification
++  OutputIdentification,
++  White,
++  Blue,
++  GlobalText
+ };
+ 
+ class PreviewWidget;
+diff --git a/src/plugins/score-plugin-gfx/Gfx/Window/WindowSettingsWidget.cpp b/src/plugins/score-plugin-gfx/Gfx/Window/WindowSettingsWidget.cpp
+index b4d1e48..4ee34c9 100644
+--- a/src/plugins/score-plugin-gfx/Gfx/Window/WindowSettingsWidget.cpp
++++ b/src/plugins/score-plugin-gfx/Gfx/Window/WindowSettingsWidget.cpp
+@@ -113,6 +113,9 @@ WindowSettingsWidget::WindowSettingsWidget(QWidget* parent)
+       m_previewContentCombo->addItem(tr("Per-Output Test Card"));
+       m_previewContentCombo->addItem(tr("Global Test Card"));
+       m_previewContentCombo->addItem(tr("Output ID"));
++      m_previewContentCombo->addItem(tr("White"));
++      m_previewContentCombo->addItem(tr("Blue"));
++      m_previewContentCombo->addItem(tr("Global Text Alignment"));
+       m_previewContentCombo->setCurrentIndex(s_lastPreviewContent);
+       globalLayout->addRow(tr("Preview"), m_previewContentCombo);
+ 
