@@ -36,6 +36,8 @@ jobs:
           git fetch --depth 1 https://github.com/ItsJavild/ossia-score-projector-mapping.git 01392bcb5fcc382bf4a613acd69b04a28bcfc051
           git restore --source=FETCH_HEAD -- ci/common.deps.sh ci/projector-onnx-runtime.ps1
           git tag -f v3.9.0 HEAD
+      - name: Ensure unzip is available for Vulkan SDK setup
+        run: command -v unzip || choco install unzip -y --no-progress
       - uses: humbletim/setup-vulkan-sdk@v1.2.1
         with:
           vulkan-query-version: 1.4.357.0
