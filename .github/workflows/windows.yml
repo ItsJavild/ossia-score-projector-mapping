@@ -36,6 +36,13 @@ jobs:
           git fetch --depth 1 https://github.com/ItsJavild/ossia-score-projector-mapping.git 01392bcb5fcc382bf4a613acd69b04a28bcfc051
           git restore --source=FETCH_HEAD -- ci/common.deps.sh ci/projector-onnx-runtime.ps1
           git tag -f v3.9.0 HEAD
+      - name: Apply libossia upstream Boost 1.93 compile fix (06742f62)
+        run: |
+          set -euo pipefail
+          graph=3rdparty/libossia/src/ossia/dataflow/graph/graph_utils.hpp
+          test "$(grep -Fc 'Vertex u = implicit_cast<Vertex>(*ui);' "$graph")" = 2
+          sed -i 's/Vertex u = implicit_cast<Vertex>([*]ui);/Vertex u = *ui;/' "$graph"
+          test "$(grep -Fc 'Vertex u = *ui;' "$graph")" = 2
       - name: Ensure unzip is available for Vulkan SDK setup
         run: command -v unzip || choco install unzip -y --no-progress
       - uses: humbletim/setup-vulkan-sdk@v1.2.1
